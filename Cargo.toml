@@ -1,0 +1,83 @@
+[package]
+name = "vibeasr-cpp-plugin"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Dependency-isolated RemoteMedia SDK plugin (Path 3 — hand-rolled loadable
+# cdylib) wrapping microsoft/VibeASR.cpp (VibeVoice-ASR-BitNet).
+#
+# Isolation strategy — identical to `whisper-cpp-plugin`:
+#   * Own workspace root, decoupled from the `remotemedia-sdk` workspace and
+#     from the host crate, so the plugin's `remotemedia-plugin-sdk` pin is never
+#     unified against whatever the host resolves and the abi_stable /
+#     loadable-node-abi layout stays stable across the dlopen boundary.
+#   * No `remotemedia-core` dep. The plugin talks to the host purely through
+#     the skinny `remotemedia-plugin-sdk` umbrella + `abi_stable` types.
+#   * The ASR work is done by VibeASR.cpp (ggml/llama.cpp + a BitNet I2_S LM and
+#     an I8_S VAE speech tokenizer), built separately in `../vibeasr.cpp`. The
+#     C++ toolchain is NOT in this crate's cargo graph — `build.rs` compiles a
+#     small C shim (`csrc/vibeasr_api.cpp`) and links the prebuilt archives.
+#
+# Unlike whisper.cpp, VibeASR exposes no whole-pipeline C entry point (its
+# pipeline lives inside `asr_infer`/`asr_server` `main()`), so `csrc/` provides
+# one: init(models) / transcribe(pcm) / free.
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+debug = 0
+
+[profile.dev]
+opt-level = 1
+debug = 1
+incremental = true
+
+[lib]
+name = "vibeasr_cpp_plugin"
+crate-type = ["cdylib"]
+
+# `plugin-export` gates the `abi_stable` root-module symbol for dlopen.
+[features]
+default = ["plugin-export"]
+plugin-export = []
+
+# Point the SDK git dep at the local checkout so the build needs no network and
+# stays in lockstep with the in-tree `remotemedia-plugin-sdk`.
+[patch."https://github.com/RemoteMedia-SDK/remotemedia-plugin-sdk"]
+remotemedia-plugin-sdk = { path = "../remotemedia-plugin-sdk/crates/plugin-sdk" }
+remotemedia-traits = { path = "../remotemedia-plugin-sdk/crates/traits" }
+remotemedia-types = { path = "../remotemedia-plugin-sdk/crates/types" }
+loadable-node-abi = { path = "../remotemedia-plugin-sdk/crates/loadable-node-abi" }
+
+[dependencies]
+remotemedia-plugin-sdk = { git = "https://github.com/RemoteMedia-SDK/remotemedia-plugin-sdk", rev = "44e02a9d24b1427cce48bc32ef837142787d0ba3" }
+# Direct dep purely for `plugin_export!()` attribute-macro hygiene.
+abi_stable = "0.11"
+async-trait = "0.1"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Same resampler crate + version `remotemedia-sdk-base`'s `FastResampleNode`
+# uses, so the node's internal 16->24 kHz hop matches pipeline quality instead
+# of being a hand-rolled linear interpolation. We can't call `FastResampleNode`
+# itself without pulling `remotemedia-sdk-base`/`-core` into the plugin graph
+# and defeating the isolation.
+rubato = "0.15"
+
+[build-dependencies]
+# bindgen reads the real `csrc/vibeasr_api.h` so the by-value `vibeasr_params`
+# struct layout can never drift from the C side.
+bindgen = "0.70"
+# cc compiles the shim + VibeASR's `vae.cpp` (upstream builds it per-executable
+# rather than shipping a library archive).
+cc = "1"
+
+[dev-dependencies]
+remotemedia-plugin-sdk = { git = "https://github.com/RemoteMedia-SDK/remotemedia-plugin-sdk", rev = "44e02a9d24b1427cce48bc32ef837142787d0ba3" }
+abi_stable = "0.11"
+async-ffi = "0.5"
+futures = "0.3"
+rmp-serde = "1"
