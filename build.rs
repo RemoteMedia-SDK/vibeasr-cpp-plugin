@@ -26,6 +26,22 @@
 //!       -DGGML_BACKEND_DL=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
 //! cmake --build build-static -j
 //! ```
+//!
+//! ## GGML backend accelerators
+//! VibeASR.cpp forwards `VIBEASR_GGML_{CUDA,METAL,VULKAN,HIPBLAS}` options down
+//! to the embedded ggml submodule. Enable one at configure time, e.g. the
+//! Apple Metal VAE-encoder backend:
+//! ```text
+//! cmake -B build-static -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+//!       -DGGML_BACKEND_DL=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+//!       -DVIBEASR_GGML_METAL=ON
+//! cmake --build build-static -j
+//! ```
+//!
+//! Scope: a backend only accelerates the **VAE encoder** half of the pipeline.
+//! The BitNet I2_S LM kernels are CPU-only by design (RTF < 1 on low-resource
+//! CPUs is the model's whole point), so `use_gpu` stays a VAE-only knob on the
+//! Rust side and no backend moves the LM onto the GPU.
 
 use std::path::{Path, PathBuf};
 
